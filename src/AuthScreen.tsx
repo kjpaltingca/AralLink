@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import './AuthScreen.css'
+import { readJson } from './readJson'
 
 type AuthUser = { id: number; name: string; email: string }
 type StudentSession = { id: number; name: string; grade: number; classroom: { id: number; name: string } }
@@ -34,7 +35,7 @@ export function AuthScreen({ onAuthenticated, onStudentAuthenticated, remembered
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(studentLogin ? studentCredentials : { name, email, password }),
       })
-      const result = await response.json() as { user?: AuthUser; student?: Omit<StudentSession, 'classroom'>; classroom?: StudentSession['classroom']; error?: string }
+      const result = await readJson<{ user?: AuthUser; student?: Omit<StudentSession, 'classroom'>; classroom?: StudentSession['classroom']; error?: string }>(response)
       if (studentLogin && response.ok && result.student && result.classroom) {
         onStudentAuthenticated({ ...result.student, classroom: result.classroom })
         return
@@ -48,8 +49,10 @@ export function AuthScreen({ onAuthenticated, onStudentAuthenticated, remembered
         return
       }
       setError('We couldn’t complete that request. Please try again.')
-    } catch {
-      setError('We couldn’t connect to the sign-in service. Please check that the app server is running.')
+    } catch (caught) {
+      setError(caught instanceof Error && !(caught instanceof TypeError)
+        ? caught.message
+        : 'We couldn’t connect to the sign-in service. Please check that the app server is running.')
     } finally {
       setBusy(false)
     }

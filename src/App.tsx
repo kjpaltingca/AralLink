@@ -5,6 +5,7 @@ import { AuthScreen } from './AuthScreen'
 import { LearningDashboard } from './LearningDashboard'
 import { ManagementDashboard } from './ManagementDashboard'
 import { StudentDashboard } from './StudentDashboard'
+import { readJson } from './readJson'
 import './DesignRefresh.css'
 
 type AuthUser = { id: number; name: string; email: string }
@@ -56,11 +57,11 @@ function App() {
     Promise.all([fetch('/api/me'), fetch('/api/student/me')])
       .then(async ([teacherResponse, studentResponse]) => {
         if (studentResponse.ok) {
-          const result = await studentResponse.json() as { student: Omit<StudentSession, 'classroom'>; classroom: StudentSession['classroom'] }
+          const result = await readJson<{ student: Omit<StudentSession, 'classroom'>; classroom: StudentSession['classroom'] }>(studentResponse)
           if (active) setStudent({ ...result.student, classroom: result.classroom })
           return
         }
-        const result = await teacherResponse.json() as { user?: AuthUser | null; error?: string }
+        const result = await readJson<{ user?: AuthUser | null; error?: string }>(teacherResponse)
         if (!teacherResponse.ok) throw new Error(result.error ?? 'The sign-in service could not be reached.')
         if (active && result.user) {
           setUser(result.user)

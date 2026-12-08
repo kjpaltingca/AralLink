@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { CubeModel } from './CubeModel'
 import { PhilippinesClock } from './PhilippinesClock'
+import { readJson } from './readJson'
 
 type AuthUser = { id: number; name: string; email: string }
 type Student = {
@@ -66,7 +67,7 @@ const nav: { label: Page; icon: string }[] = [
 
 const api = async <T,>(path: string, options?: RequestInit): Promise<T> => {
   const response = await fetch(path, options)
-  const result = await response.json() as T & { error?: string }
+  const result = await readJson<T & { error?: string }>(response)
   if (!response.ok) throw new Error(result.error ?? 'The request could not be completed.')
   return result
 }

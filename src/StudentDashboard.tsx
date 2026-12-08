@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CubeModel } from './CubeModel'
+import { readJson } from './readJson'
 
 type StudentIdentity = { id: number; name: string; grade: number; classroom: { id: number; name: string } }
 type Lesson = {
@@ -22,7 +23,7 @@ const currentTimestamp = () => Date.now()
 
 const api = async <T,>(path: string, options?: RequestInit): Promise<T> => {
   const response = await fetch(path, options)
-  const result = await response.json() as T & { error?: string }
+  const result = await readJson<T & { error?: string }>(response)
   if (!response.ok) throw new Error(result.error ?? 'Could not load your learning data.')
   return result
 }
