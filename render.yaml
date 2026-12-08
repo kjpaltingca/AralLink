@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: arallink-spring
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/teachers
+    envVars:
+      - key: DB_URL
+        value: jdbc:sqlite:/tmp/arallink.db

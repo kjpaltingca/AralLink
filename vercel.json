@@ -1,6 +1,7 @@
 {
   "rewrites": [
+    { "source": "/spring-api/:path*", "destination": "https://YOUR-SERVICE-NAME.onrender.com/api/:path*" },
     { "source": "/api/:path*", "destination": "/api?__path=:path*" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|spring-api/).*)", "destination": "/index.html" }
   ]
 }
