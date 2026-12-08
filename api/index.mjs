@@ -276,6 +276,13 @@ const handleApi = async (request, response, db, pathname) => {
 export default async function handler(request, response) {
   try {
     const url = new URL(request.url ?? '/', `https://${request.headers.host ?? 'localhost'}`)
+    // vercel.json sends every /api/... address to this one function and passes the original path as __path,
+    // because nested catch-all file names are not reliable for plain (non-Next.js) projects.
+    const forwardedPath = url.searchParams.get('__path')
+    if (forwardedPath !== null) {
+      url.pathname = `/api/${forwardedPath}`
+      url.searchParams.delete('__path')
+    }
     if (!url.pathname.startsWith('/api/')) {
       return json(response, 404, { error: 'Not found.' })
     }
