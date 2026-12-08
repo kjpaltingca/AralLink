@@ -105,7 +105,7 @@ class TeacherServiceTest {
 
         ResourceInUseException error = assertThrows(ResourceInUseException.class, () -> teacherService.delete(1));
 
-        assertTrue(error.getMessage().contains("Remove the classroom first"));
+        assertTrue(error.getMessage().contains("Remove the section first"));
         verify(teacherRepository, never()).deleteById(anyInt());
     }
 }

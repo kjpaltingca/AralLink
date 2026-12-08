@@ -136,6 +136,8 @@ describe('learning API', () => {
         id: studentId,
         name: 'Mia Chen',
         grade: 1,
+        sectionId: null,
+        sectionName: null,
         sessions: 1,
         activitiesThisWeek: 1,
         accuracy: 75,
@@ -152,6 +154,68 @@ describe('learning API', () => {
 
       const otherClassroom = await callApi(db, 2, 'GET', `/api/learning/progress?studentId=${studentId}`)
       assert.equal(otherClassroom.statusCode, 404)
+    } finally {
+      database.close()
+    }
+  })
+
+  it('places students in sections, moves them, removes them, and rejects bad sections', async () => {
+    const { database, db } = await createHarness()
+    try {
+      const a = await callApi(db, 1, 'POST', '/api/learning/students', { name: 'Ana', pin: '1234', sectionId: 3, sectionName: 'Sampaguita' })
+      assert.equal(a.statusCode, 201)
+      assert.equal(a.body.student.sectionName, 'Sampaguita')
+      const b = await callApi(db, 1, 'POST', '/api/learning/students', { name: 'Ben', pin: '1234' })
+      assert.equal(b.body.student.sectionId, null)
+
+      let roster = (await callApi(db, 1, 'GET', '/api/learning/classroom')).body.students
+      assert.deepEqual(roster.map((student) => [student.name, student.sectionId, student.sectionName]), [
+        ['Ana', 3, 'Sampaguita'],
+        ['Ben', null, null],
+      ])
+
+      const moved = await callApi(db, 1, 'PUT', `/api/learning/students/${b.body.student.id}`, { name: 'Ben', sectionId: 4, sectionName: 'Rose' })
+      assert.equal(moved.statusCode, 200)
+      // Renaming without mentioning a section must not clear the section.
+      assert.equal((await callApi(db, 1, 'PUT', `/api/learning/students/${a.body.student.id}`, { name: 'Ana Cruz' })).statusCode, 200)
+      roster = (await callApi(db, 1, 'GET', '/api/learning/classroom')).body.students
+      assert.deepEqual(roster.map((student) => [student.name, student.sectionId]), [['Ana Cruz', 3], ['Ben', 4]])
+
+      assert.equal((await callApi(db, 1, 'PUT', `/api/learning/students/${a.body.student.id}`, { name: 'Ana Cruz', sectionId: null })).statusCode, 200)
+      roster = (await callApi(db, 1, 'GET', '/api/learning/classroom')).body.students
+      assert.equal(roster[0].sectionId, null)
+
+      const bad = await callApi(db, 1, 'POST', '/api/learning/students', { name: 'Cy', pin: '1234', sectionId: 'x', sectionName: 'Rose' })
+      assert.equal(bad.statusCode, 400)
+      const noName = await callApi(db, 1, 'POST', '/api/learning/students', { name: 'Cy', pin: '1234', sectionId: 2 })
+      assert.equal(noName.statusCode, 400)
+    } finally {
+      database.close()
+    }
+  })
+
+  it('adds section columns to a database created before sections existed', async () => {
+    const database = new DatabaseSync(':memory:')
+    database.exec('CREATE TABLE users (id INTEGER PRIMARY KEY)')
+    database.exec(`CREATE TABLE classrooms (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_user_id INTEGER NOT NULL UNIQUE, name TEXT NOT NULL, grade INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)`)
+    database.exec(`CREATE TABLE students (id INTEGER PRIMARY KEY AUTOINCREMENT, classroom_id INTEGER NOT NULL, name TEXT NOT NULL, grade INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)`)
+    database.exec(`INSERT INTO users (id) VALUES (1)`)
+    database.exec(`INSERT INTO classrooms (owner_user_id, name, created_at) VALUES (1, 'Old', 1)`)
+    database.exec(`INSERT INTO students (classroom_id, name, created_at) VALUES (1, 'Old Student', 1)`)
+    const db = {
+      execute: async ({ sql, args = [] }) => {
+        const statement = database.prepare(sql)
+        if (/^(SELECT|WITH|PRAGMA)\b/i.test(sql.trim())) return { rows: statement.all(...args) }
+        const result = statement.run(...args)
+        return { rows: [], lastInsertRowid: Number(result.lastInsertRowid), rowsAffected: Number(result.changes) }
+      },
+    }
+    try {
+      await ensureLearningSchema(db)
+      await ensureLearningSchema(db)
+      const roster = (await callApi(db, 1, 'GET', '/api/learning/classroom')).body.students
+      assert.equal(roster[0].name, 'Old Student')
+      assert.equal(roster[0].sectionId, null)
     } finally {
       database.close()
     }

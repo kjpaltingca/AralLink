@@ -259,7 +259,10 @@ const startOfCurrentWeek = () => {
   return date.getTime()
 }
 
+const preparedDatabases = new WeakSet()
+
 export const ensureLearningSchema = async (db) => {
+  if (preparedDatabases.has(db)) return
   const statements = [
     `CREATE TABLE IF NOT EXISTS classrooms (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -327,6 +330,27 @@ export const ensureLearningSchema = async (db) => {
     'CREATE INDEX IF NOT EXISTS notifications_classroom_created ON notifications(classroom_id, created_at)',
   ]
   for (const sql of statements) await db.execute({ sql })
+  // A section (managed on the Sections tab) separates students inside one classroom code. Older databases get the columns added.
+  const columns = await db.execute({ sql: 'PRAGMA table_info(students)' })
+  const hasSection = columns.rows.some((column) => column.name === 'section_id')
+  if (!hasSection) {
+    await db.execute({ sql: 'ALTER TABLE students ADD COLUMN section_id INTEGER' })
+    await db.execute({ sql: 'ALTER TABLE students ADD COLUMN section_name TEXT' })
+  }
+  preparedDatabases.add(db)
+}
+
+// Reads the optional section from a request. Returns { error } for bad input, { section: undefined } when the
+// request does not mention a section (leave it unchanged), and { section: null } to remove the student from a section.
+const readSection = (input) => {
+  if (!('sectionId' in input)) return { section: undefined }
+  if (input.sectionId === null || input.sectionId === '') return { section: null }
+  const id = Number(input.sectionId)
+  const name = typeof input.sectionName === 'string' ? input.sectionName.trim() : ''
+  if (!Number.isInteger(id) || id < 1 || name.length < 1 || name.length > 80) {
+    return { error: 'Choose a valid section.' }
+  }
+  return { section: { id, name } }
 }
 
 export const handleLearningApi = async (request, response, db, pathname, searchParams, userId) => {
@@ -334,7 +358,7 @@ export const handleLearningApi = async (request, response, db, pathname, searchP
 
   if (request.method === 'GET' && pathname === '/api/learning/classroom') {
     const result = await db.execute({
-      sql: `SELECT students.id, students.name, students.grade,
+      sql: `SELECT students.id, students.name, students.grade, students.section_id, students.section_name,
         COALESCE(practice.sessions, 0) AS sessions,
         COALESCE(practice.activities_this_week, 0) AS activities_this_week,
         COALESCE(practice.correct, 0) AS correct,
@@ -361,6 +385,8 @@ export const handleLearningApi = async (request, response, db, pathname, searchP
         id: Number(row.id),
         name: row.name,
         grade: Number(row.grade),
+        sectionId: row.section_id === null || row.section_id === undefined ? null : Number(row.section_id),
+        sectionName: row.section_name ?? null,
         sessions: Number(row.sessions),
         activitiesThisWeek: Number(row.activities_this_week),
         accuracy: questions ? Math.round(correct / questions * 100) : 0,
@@ -380,12 +406,15 @@ export const handleLearningApi = async (request, response, db, pathname, searchP
     if (typeof input.pin !== 'string' || !/^\d{4,8}$/.test(input.pin)) {
       return json(response, 400, { error: 'Set a student PIN containing 4 to 8 digits.' })
     }
+    const sectionInput = readSection(input)
+    if (sectionInput.error) return json(response, 400, { error: sectionInput.error })
     if (await studentNameTaken(db, classroom.id, name)) {
       return json(response, 409, { error: 'A student with this name is already in the classroom.' })
     }
+    const section = sectionInput.section ?? null
     const created = await db.execute({
-      sql: 'INSERT INTO students (classroom_id, name, grade, created_at) VALUES (?, ?, ?, ?)',
-      args: [classroom.id, name, 1, Date.now()],
+      sql: 'INSERT INTO students (classroom_id, name, grade, created_at, section_id, section_name) VALUES (?, ?, ?, ?, ?, ?)',
+      args: [classroom.id, name, 1, Date.now(), section?.id ?? null, section?.name ?? null],
     })
     const studentId = Number(created.lastInsertRowid)
     try {
@@ -400,7 +429,7 @@ export const handleLearningApi = async (request, response, db, pathname, searchP
       await db.execute({ sql: 'DELETE FROM students WHERE id = ?', args: [studentId] })
       throw error
     }
-    return json(response, 201, { student: { id: studentId, name, grade: 1 } })
+    return json(response, 201, { student: { id: studentId, name, grade: 1, sectionId: section?.id ?? null, sectionName: section?.name ?? null } })
   }
 
   const studentMatch = pathname.match(/^\/api\/learning\/students\/(\d+)$/)
@@ -412,6 +441,8 @@ export const handleLearningApi = async (request, response, db, pathname, searchP
     if (name.length < 1 || name.length > 80) {
       return json(response, 400, { error: 'Enter a student name (up to 80 characters).' })
     }
+    const sectionInput = readSection(input)
+    if (sectionInput.error) return json(response, 400, { error: sectionInput.error })
     if (await studentNameTaken(db, classroom.id, name, Number(student.id))) {
       return json(response, 409, { error: 'A student with this name is already in the classroom.' })
     }
@@ -419,6 +450,12 @@ export const handleLearningApi = async (request, response, db, pathname, searchP
       sql: 'UPDATE students SET name = ? WHERE id = ? AND classroom_id = ?',
       args: [name, student.id, classroom.id],
     })
+    if (sectionInput.section !== undefined) {
+      await db.execute({
+        sql: 'UPDATE students SET section_id = ?, section_name = ? WHERE id = ? AND classroom_id = ?',
+        args: [sectionInput.section?.id ?? null, sectionInput.section?.name ?? null, student.id, classroom.id],
+      })
+    }
     return json(response, 200, {
       student: { id: Number(student.id), name, grade: Number(student.grade) },
     })

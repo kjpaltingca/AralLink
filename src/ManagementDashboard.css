@@ -1147,3 +1147,25 @@
   margin: 0;
   line-height: 1.5;
 }
+
+.management-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 0.9rem;
+  font-weight: 600;
+}
+
+.management-filter select {
+  min-width: 12rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid rgba(34, 43, 51, 0.18);
+  border-radius: 0.6rem;
+  background: #fff;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.management-filter > span {
+  font-size: 0.9rem;
+}

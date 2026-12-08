@@ -62,10 +62,10 @@ public class ClassroomService {
         long students = studentRepository.countByClassroom_Id(id);
         if (students > 0) {
             String teacher = classroom.getOwner() == null ? "a teacher" : classroom.getOwner().getName();
-            throw new ResourceInUseException("Cannot delete the classroom \"" + classroom.getName() + "\": "
+            throw new ResourceInUseException("Cannot delete the section \"" + classroom.getName() + "\": "
                     + students + (students == 1 ? " student is" : " students are")
-                    + " still enrolled. It is assigned to " + teacher
-                    + ". Remove the students first, then delete the classroom.");
+                    + " still in it. It is assigned to " + teacher
+                    + ". Remove the students first, then delete the section.");
         }
         classroomRepository.deleteById(id);
     }

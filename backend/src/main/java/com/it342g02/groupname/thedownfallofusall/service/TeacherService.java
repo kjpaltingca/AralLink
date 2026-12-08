@@ -69,12 +69,12 @@ public class TeacherService {
             long students = studentRepository.countByClassroom_Owner_Id(id);
             if (students > 0) {
                 throw new ResourceInUseException("Cannot delete " + teacher.getName()
-                        + ": this teacher is assigned to a classroom with " + students + " enrolled "
+                        + ": this teacher is assigned to a section with " + students + " enrolled "
                         + (students == 1 ? "student" : "students")
-                        + ". Remove the students first, then the classroom, then the teacher.");
+                        + ". Remove the students first, then the section, then the teacher.");
             }
             throw new ResourceInUseException("Cannot delete " + teacher.getName()
-                    + ": this teacher is still assigned to a classroom. Remove the classroom first, then the teacher.");
+                    + ": this teacher is still assigned to a section. Remove the section first, then the teacher.");
         }
         teacherRepository.deleteById(id);
     }

@@ -21,9 +21,14 @@ type Student = {
   accuracy: number
   stars: number
   lessonsCompleted: number
+  sectionId: number | null
+  sectionName: string | null
   classroom: Pick<LoginClassroom, 'id' | 'name'>
 }
 type EntityType = 'teacher' | 'classroom' | 'student'
+// The Spring Boot "classroom" records are called sections on screen: the classroom code is how students sign in,
+// and a section separates the students inside it.
+const entityLabel = { teacher: 'teacher', classroom: 'section', student: 'student' } as const
 type View = 'overview' | EntityType
 type ActiveForm = { type: EntityType; id?: number } | null
 type FormValues = {
@@ -34,6 +39,7 @@ type FormValues = {
   grade: string
   ownerUserId: string
   classroomId: string
+  sectionId: string
 }
 
 const emptyForm: FormValues = {
@@ -44,6 +50,7 @@ const emptyForm: FormValues = {
   grade: '1',
   ownerUserId: '',
   classroomId: '',
+  sectionId: '',
 }
 
 async function requestJson<T>(url: string, init?: RequestInit, service: 'Spring Boot' | 'AralLink' = 'Spring Boot'): Promise<T> {
@@ -60,6 +67,9 @@ async function requestJson<T>(url: string, init?: RequestInit, service: 'Spring 
     throw new Error(`Cannot reach ${service}. Start the server and try again.`)
   }
 
+  if (service === 'Spring Boot' && (response.status === 404 || response.status === 405)) {
+    throw new Error('The Spring Boot backend is not available on this site. Teachers and sections are saved by Spring Boot, so run it (port 8081) or host it, then try again. Students and lessons still work.')
+  }
   if (response.status === 204) return undefined as T
   const body: unknown = await response.json().catch(() => null)
   if (!response.ok) {
@@ -91,33 +101,33 @@ async function settle<T>(request: Promise<T>): Promise<{ value: T; error: '' } |
   }
 }
 
-// Explains why a teacher or classroom cannot be deleted yet. Spring Boot enforces the same rules on the server;
-// checking here as well covers students that are stored with the AralLink server instead of Spring.
+// Explains why a teacher or section cannot be deleted yet. Spring Boot enforces the same rules on the server;
+// checking here as well covers students, who are stored with the AralLink server instead of Spring.
 function deleteBlockReason(
   type: EntityType,
   id: number,
-  data: { teachers: Teacher[]; classrooms: Classroom[]; students: Student[]; currentTeacher: TeacherAccount | null },
+  data: { teachers: Teacher[]; classrooms: Classroom[]; students: Student[] },
 ): string {
-  const plural = (count: number) => `${count} student${count === 1 ? ' is' : 's are'}`
-  const ownEmail = data.currentTeacher?.email.toLowerCase()
+  const studentsIn = (sectionId: number) => data.students.filter((student) => student.sectionId === sectionId).length
+  const plural = (count: number, one: string, many: string) => (count === 1 ? one : many)
   if (type === 'classroom') {
-    const classroom = data.classrooms.find((item) => item.id === id)
-    if (!classroom) return ''
-    const enrolled = classroom.owner.email.toLowerCase() === ownEmail ? data.students.length : 0
-    if (enrolled > 0) {
-      return `Cannot delete the classroom "${classroom.name}": ${plural(enrolled)} still enrolled and it is assigned to ${classroom.owner.name}. Remove the students first, then delete the classroom.`
+    const section = data.classrooms.find((item) => item.id === id)
+    if (!section) return ''
+    const count = studentsIn(section.id)
+    if (count > 0) {
+      return `Cannot delete the section "${section.name}": ${count} ${plural(count, 'student is', 'students are')} still in it and it is assigned to ${section.owner.name}. Move or remove the students first, then delete the section.`
     }
   }
   if (type === 'teacher') {
     const teacher = data.teachers.find((item) => item.id === id)
     if (!teacher) return ''
-    const classroom = data.classrooms.find((item) => item.owner.id === id)
-    if (!classroom) return ''
-    const enrolled = teacher.email.toLowerCase() === ownEmail ? data.students.length : 0
-    if (enrolled > 0) {
-      return `Cannot delete ${teacher.name}: this teacher is assigned to the classroom "${classroom.name}" with ${enrolled} enrolled student${enrolled === 1 ? '' : 's'}. Remove the students first, then the classroom, then the teacher.`
+    const section = data.classrooms.find((item) => item.owner.id === id)
+    if (!section) return ''
+    const count = studentsIn(section.id)
+    if (count > 0) {
+      return `Cannot delete ${teacher.name}: this teacher is assigned to the section "${section.name}" with ${count} ${plural(count, 'student', 'students')} in it. Move or remove the students first, then delete the section, then the teacher.`
     }
-    return `Cannot delete ${teacher.name}: this teacher is still assigned to the classroom "${classroom.name}". Remove the classroom first, then the teacher.`
+    return `Cannot delete ${teacher.name}: this teacher is still assigned to the section "${section.name}". Delete the section first, then the teacher.`
   }
   return ''
 }
@@ -144,7 +154,7 @@ async function fetchManagementData() {
       classroom: { id: classroomData.classroom.id, name: classroomData.classroom.name },
     })),
     springWarning: springError
-      ? `Teachers and classrooms could not be loaded from the Spring Boot API (${springError}) This app expects it on port 8081 unless VITE_SPRING_API_TARGET points elsewhere. Your students are not affected: they are saved with the AralLink server, and their classroom code and PIN still work.`
+      ? `Teachers and sections could not be loaded from the Spring Boot API (${springError}) This app expects it on port 8081 unless VITE_SPRING_API_TARGET points elsewhere. Your students are not affected: they are saved with the AralLink server, and their classroom code and PIN still work.`
       : '',
   }
 }
@@ -167,6 +177,7 @@ export function ManagementDashboard() {
   const [classrooms, setClassrooms] = useState<Classroom[]>([])
   const [students, setStudents] = useState<Student[]>([])
   const [deleteBlocked, setDeleteBlocked] = useState('')
+  const [sectionFilter, setSectionFilter] = useState('all')
   const [currentTeacher, setCurrentTeacher] = useState<TeacherAccount | null>(null)
   const [loginClassroom, setLoginClassroom] = useState<LoginClassroom | null>(null)
   const [activeForm, setActiveForm] = useState<ActiveForm>(null)
@@ -236,6 +247,7 @@ export function ManagementDashboard() {
       setFormValues({
         ...emptyForm,
         name: student.name,
+        sectionId: student.sectionId === null ? '' : String(student.sectionId),
       })
     }
   }
@@ -248,7 +260,7 @@ export function ManagementDashboard() {
     setNotice('')
     const { type, id } = activeForm
     const path = `/${type === 'teacher' ? 'teachers' : `${type}s`}${id ? `/${id}` : ''}`
-    let body: Record<string, string | number>
+    let body: Record<string, string | number | null>
 
     if (type === 'teacher') {
       body = { name: formValues.name.trim(), email: formValues.email.trim() }
@@ -272,7 +284,10 @@ export function ManagementDashboard() {
         setSaving(false)
         return
       }
-      body = { name: formValues.name.trim() }
+      const section = classrooms.find((item) => String(item.id) === formValues.sectionId)
+      // When sections could not be loaded, leave the student's section unchanged instead of clearing it.
+      const sectionFields: Record<string, number | string | null> = classrooms.length === 0 ? {} : { sectionId: section?.id ?? null, sectionName: section?.name ?? null }
+      body = { name: formValues.name.trim(), ...sectionFields }
     }
 
     try {
@@ -310,7 +325,7 @@ export function ManagementDashboard() {
       } else if (type === 'student' && id && formValues.pin && loginClassroom) {
         setNotice(`Student updated. Sign in with classroom code ${loginClassroom.joinCode}, name ${formValues.name.trim()}, and the new PIN. Save the new PIN; it cannot be viewed again.`)
       } else {
-        setNotice(`${type[0].toUpperCase()}${type.slice(1)} ${id ? 'updated' : 'created'} successfully.`)
+        setNotice(`${entityLabel[type][0].toUpperCase()}${entityLabel[type].slice(1)} ${id ? 'updated' : 'created'} successfully.`)
       }
       setFormValues(emptyForm)
       await loadData()
@@ -324,7 +339,7 @@ export function ManagementDashboard() {
   const deleteRecord = async (type: EntityType, id: number, label: string) => {
     setError('')
     setNotice('')
-    const reason = deleteBlockReason(type, id, { teachers, classrooms, students, currentTeacher })
+    const reason = deleteBlockReason(type, id, { teachers, classrooms, students })
     if (reason) {
       setDeleteBlocked(reason)
       return
@@ -337,7 +352,7 @@ export function ManagementDashboard() {
       } else {
         await springApiRequest(path, { method: 'DELETE' })
       }
-      setNotice(`${type[0].toUpperCase()}${type.slice(1)} deleted.`)
+      setNotice(`${entityLabel[type][0].toUpperCase()}${entityLabel[type].slice(1)} deleted.`)
       await loadData()
     } catch (deleteError) {
       const message = deleteError instanceof Error ? deleteError.message : 'Could not delete this record.'
@@ -348,7 +363,7 @@ export function ManagementDashboard() {
 
   const currentDateTime = getPhilippinesDateTime(now)
   const formTitle = activeForm
-    ? `${activeForm.id ? 'Edit' : 'Add'} ${activeForm.type}`
+    ? `${activeForm.id ? 'Edit' : 'Add'} ${entityLabel[activeForm.type]}`
     : ''
 
   if (!loading && !currentTeacher) {
@@ -378,7 +393,7 @@ export function ManagementDashboard() {
           {([
             ['overview', 'Overview', '⌂'],
             ['teacher', 'Teachers', '♙'],
-            ['classroom', 'Classrooms', '▤'],
+            ['classroom', 'Sections', '▤'],
             ['student', 'Students', '♧'],
           ] as const).map(([section, label, icon]) => (
             <button
@@ -413,8 +428,8 @@ export function ManagementDashboard() {
           <section className="management-welcome">
             <div>
               <span className="management-eyebrow">INCREMENT 1 · CLASSROOM ADMIN</span>
-              <h1>{view === 'overview' ? 'A brighter classroom starts here.' : `Manage ${view}s.`}</h1>
-              <p>{view === 'overview' ? 'A clear view of your teachers, classrooms, and learners.' : `Create, update, and organize your ${view} records.`}</p>
+              <h1>{view === 'overview' ? 'A brighter classroom starts here.' : `Manage ${entityLabel[view]}s.`}</h1>
+              <p>{view === 'overview' ? 'A clear view of your teachers, sections, and learners.' : `Create, update, and organize your ${entityLabel[view]} records.`}</p>
             </div>
             <div className="management-date-card">
               <span className="management-date-icon" aria-hidden="true">☼</span>
@@ -459,7 +474,7 @@ export function ManagementDashboard() {
 
               <section className="management-stat-grid" aria-label="Classroom totals">
                 <article className="management-stat-card teacher-stat"><span className="management-stat-icon">♙</span><small>TEACHERS</small><strong>{loading ? '—' : teachers.length}</strong><p>Classroom guides</p></article>
-                <article className="management-stat-card classroom-stat"><span className="management-stat-icon">▤</span><small>CLASSROOMS</small><strong>{loading ? '—' : classrooms.length}</strong><p>Learning spaces</p></article>
+                <article className="management-stat-card classroom-stat"><span className="management-stat-icon">▤</span><small>SECTIONS</small><strong>{loading ? '—' : classrooms.length}</strong><p>Student groups</p></article>
                 <article className="management-stat-card student-stat"><span className="management-stat-icon">♧</span><small>STUDENTS</small><strong>{loading ? '—' : students.length}</strong><p>Curious learners</p></article>
               </section>
 
@@ -468,19 +483,29 @@ export function ManagementDashboard() {
                   <div><span className="management-eyebrow">QUICK LOOK</span><h2>Recently added students</h2></div>
                   <button className="management-text-button" type="button" onClick={() => setView('student')}>View all students <span aria-hidden="true">→</span></button>
                 </div>
-                <StudentTable students={students.slice(0, 5)} loading={loading} onEdit={(student) => openForm('student', student)} onDelete={(student) => void deleteRecord('student', student.id, student.name)} />
+                <StudentTable sections={classrooms} students={students.slice(0, 5)} loading={loading} onEdit={(student) => openForm('student', student)} onDelete={(student) => void deleteRecord('student', student.id, student.name)} />
               </section>
             </>
           ) : (
             <section className="management-panel entity-panel">
               <div className="management-panel-heading">
-                <div><span className="management-eyebrow">RECORDS</span><h2>{view === 'teacher' ? 'Teacher directory' : view === 'classroom' ? 'Classroom directory' : 'Student roster'}</h2></div>
-                <button className="management-primary" type="button" onClick={() => openForm(view)}>＋ Add {view}</button>
+                <div><span className="management-eyebrow">RECORDS</span><h2>{view === 'teacher' ? 'Teacher directory' : view === 'classroom' ? 'Section directory' : 'Student roster'}</h2></div>
+                <button className="management-primary" type="button" onClick={() => openForm(view)}>＋ Add {entityLabel[view]}</button>
               </div>
               {view === 'teacher' && <TeacherTable teachers={teachers} loading={loading} onEdit={(teacher) => openForm('teacher', teacher)} onDelete={(teacher) => void deleteRecord('teacher', teacher.id, teacher.name)} />}
-              {view === 'classroom' && <ClassroomTable classrooms={classrooms} loading={loading} onEdit={(classroom) => openForm('classroom', classroom)} onDelete={(classroom) => void deleteRecord('classroom', classroom.id, classroom.name)} />}
+              {view === 'classroom' && <ClassroomTable classrooms={classrooms} students={students} loading={loading} onEdit={(classroom) => openForm('classroom', classroom)} onDelete={(classroom) => void deleteRecord('classroom', classroom.id, classroom.name)} />}
               {view === 'student' && loginClassroom && <ClassroomAccessCard classroom={loginClassroom} />}
-              {view === 'student' && <StudentTable students={students} loading={loading} onEdit={(student) => openForm('student', student)} onDelete={(student) => void deleteRecord('student', student.id, student.name)} />}
+              {view === 'student' && classrooms.length > 0 && (
+                <label className="management-filter">
+                  <span>Show</span>
+                  <select value={sectionFilter} onChange={(event) => setSectionFilter(event.target.value)}>
+                    <option value="all">All students ({students.length})</option>
+                    <option value="none">No section ({students.filter((student) => student.sectionId === null).length})</option>
+                    {classrooms.map((section) => <option key={section.id} value={String(section.id)}>{section.name} ({students.filter((student) => student.sectionId === section.id).length})</option>)}
+                  </select>
+                </label>
+              )}
+              {view === 'student' && <StudentTable sections={classrooms} students={students.filter((student) => sectionFilter === 'all' || (sectionFilter === 'none' ? student.sectionId === null : String(student.sectionId) === sectionFilter))} loading={loading} onEdit={(student) => openForm('student', student)} onDelete={(student) => void deleteRecord('student', student.id, student.name)} />}
             </section>
           )}
 
@@ -505,13 +530,13 @@ export function ManagementDashboard() {
           onMouseDown={(event) => { if (event.target === event.currentTarget) dialogRef.current?.close() }}
         >
             <div className="management-dialog-heading">
-              <div><span className="management-eyebrow">CLASSROOM RECORD</span><h2 id="management-form-title">{formTitle}</h2></div>
+              <div><span className="management-eyebrow">{entityLabel[activeForm.type].toUpperCase()} RECORD</span><h2 id="management-form-title">{formTitle}</h2></div>
               <button type="button" className="management-close" aria-label="Close form" onClick={() => dialogRef.current?.close()}>×</button>
             </div>
             <form className="management-form" onSubmit={(event) => void submitForm(event)}>
               <label>
-                <span>{activeForm.type === 'classroom' ? 'Classroom name' : activeForm.type === 'student' ? 'Student name' : 'Teacher name'}</span>
-                <input autoFocus required maxLength={80} value={formValues.name} onChange={(event) => setFormValues({ ...formValues, name: event.target.value })} placeholder={activeForm.type === 'classroom' ? 'Grade 1 - A' : 'Enter a name'} />
+                <span>{activeForm.type === 'classroom' ? 'Section name' : activeForm.type === 'student' ? 'Student name' : 'Teacher name'}</span>
+                <input autoFocus required maxLength={80} value={formValues.name} onChange={(event) => setFormValues({ ...formValues, name: event.target.value })} placeholder={activeForm.type === 'classroom' ? 'Section A' : 'Enter a name'} />
               </label>
               {activeForm.type === 'teacher' && <>
                 <label><span>Email address</span><input type="email" autoComplete="email" required maxLength={254} value={formValues.email} onChange={(event) => setFormValues({ ...formValues, email: event.target.value })} placeholder="teacher@example.com" /></label>
@@ -519,18 +544,26 @@ export function ManagementDashboard() {
               </>}
               {activeForm.type === 'student' && loginClassroom && <>
                 <label><span>Student sign-in PIN {activeForm.id ? '(leave blank to keep current)' : '(4 to 8 digits)'}</span><input type="password" autoComplete="new-password" inputMode="numeric" minLength={activeForm.id && !formValues.pin ? undefined : 4} maxLength={8} required={!activeForm.id} value={formValues.pin} onChange={(event) => setFormValues({ ...formValues, pin: event.target.value.replace(/\D/g, '').slice(0, 8) })} placeholder={activeForm.id ? 'Optional PIN reset' : 'Create a 4 to 8 digit PIN'} /></label>
+                <label>
+                  <span>Section</span>
+                  <select value={formValues.sectionId} onChange={(event) => setFormValues({ ...formValues, sectionId: event.target.value })}>
+                    <option value="">No section</option>
+                    {classrooms.map((section) => <option key={section.id} value={section.id}>{section.name} · Grade {section.grade}</option>)}
+                  </select>
+                  {classrooms.length === 0 && <small className="management-field-hint">Add a section on the Sections tab first, then place students in it.</small>}
+                </label>
                 <div className="management-classroom-note">This student will sign in to <b>{loginClassroom.name}</b> with classroom code <b>{loginClassroom.joinCode}</b>.</div>
               </>}
               {activeForm.type === 'classroom' && <>
                 <label><span>Grade</span><select required value={formValues.grade} onChange={(event) => setFormValues({ ...formValues, grade: event.target.value })}><option value="1">Grade 1</option><option value="2">Grade 2</option><option value="3">Grade 3</option><option value="4">Grade 4</option><option value="5">Grade 5</option><option value="6">Grade 6</option></select></label>
                 {(
-                  <label><span>Teacher</span><select required value={formValues.ownerUserId} onChange={(event) => setFormValues({ ...formValues, ownerUserId: event.target.value })}><option value="">Select a teacher</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name} · {teacher.email}</option>)}</select>{teachers.length === 0 && <small className="management-field-hint">Add a teacher first, then assign them to a classroom.</small>}</label>
+                  <label><span>Teacher</span><select required value={formValues.ownerUserId} onChange={(event) => setFormValues({ ...formValues, ownerUserId: event.target.value })}><option value="">Select a teacher</option>{teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.name} · {teacher.email}</option>)}</select>{teachers.length === 0 && <small className="management-field-hint">Add a teacher first, then assign them to a section.</small>}</label>
                 )}
               </>}
               {error && <p className="management-alert error" role="alert">{error}</p>}
               <div className="management-form-actions">
                 <button className="management-secondary" type="button" onClick={() => dialogRef.current?.close()}>Cancel</button>
-                <button className="management-primary" type="submit" disabled={saving || (activeForm.type === 'classroom' && teachers.length === 0) || (activeForm.type === 'student' && !loginClassroom)}>{saving ? 'Saving…' : activeForm.id ? 'Save changes' : `Create ${activeForm.type}`}</button>
+                <button className="management-primary" type="submit" disabled={saving || (activeForm.type === 'classroom' && teachers.length === 0) || (activeForm.type === 'student' && !loginClassroom)}>{saving ? 'Saving…' : activeForm.id ? 'Save changes' : `Create ${entityLabel[activeForm.type]}`}</button>
               </div>
             </form>
         </dialog>
@@ -593,27 +626,29 @@ function TeacherTable({ teachers, loading, onEdit, onDelete }: {
   </tbody></table></div>
 }
 
-function ClassroomTable({ classrooms, loading, onEdit, onDelete }: {
+function ClassroomTable({ classrooms, students, loading, onEdit, onDelete }: {
   classrooms: Classroom[]
+  students: Student[]
   loading: boolean
   onEdit: (classroom: Classroom) => void
   onDelete: (classroom: Classroom) => void
 }) {
-  if (!classrooms.length) return <EmptyTable label="classrooms" loading={loading} />
-  return <div className="management-table-wrap"><table className="management-table"><thead><tr><th>CLASSROOM</th><th>GRADE</th><th>TEACHER</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
-    {classrooms.map((classroom) => <tr key={classroom.id}><td><span className="management-person"><span className="management-person-avatar classroom-avatar">▤</span><b>{classroom.name}</b></span></td><td>Grade {classroom.grade}</td><td>{classroom.owner?.name ?? '—'}</td><td><RowActions onEdit={() => onEdit(classroom)} onDelete={() => onDelete(classroom)} /></td></tr>)}
+  if (!classrooms.length) return <EmptyTable label="sections" loading={loading} />
+  return <div className="management-table-wrap"><table className="management-table"><thead><tr><th>SECTION</th><th>GRADE</th><th>TEACHER</th><th>STUDENTS</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
+    {classrooms.map((classroom) => <tr key={classroom.id}><td><span className="management-person"><span className="management-person-avatar classroom-avatar">▤</span><b>{classroom.name}</b></span></td><td>Grade {classroom.grade}</td><td>{classroom.owner?.name ?? '—'}</td><td>{students.filter((student) => student.sectionId === classroom.id).length}</td><td><RowActions onEdit={() => onEdit(classroom)} onDelete={() => onDelete(classroom)} /></td></tr>)}
   </tbody></table></div>
 }
 
-function StudentTable({ students, loading, onEdit, onDelete }: {
+function StudentTable({ sections, students, loading, onEdit, onDelete }: {
+  sections: Classroom[]
   students: Student[]
   loading: boolean
   onEdit: (student: Student) => void
   onDelete: (student: Student) => void
 }) {
   if (!students.length) return <EmptyTable label="students" loading={loading} />
-  return <div className="management-table-wrap"><table className="management-table"><thead><tr><th>STUDENT</th><th>GRADE</th><th>CLASSROOM</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
-    {students.map((student) => <tr key={student.id}><td><span className="management-person"><span className="management-person-avatar student-avatar">{initials(student.name)}</span><b>{student.name}</b></span></td><td>Grade {student.grade}</td><td>{student.classroom?.name ?? '—'}</td><td><RowActions onEdit={() => onEdit(student)} onDelete={() => onDelete(student)} /></td></tr>)}
+  return <div className="management-table-wrap"><table className="management-table"><thead><tr><th>STUDENT</th><th>GRADE</th><th>SECTION</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
+    {students.map((student) => <tr key={student.id}><td><span className="management-person"><span className="management-person-avatar student-avatar">{initials(student.name)}</span><b>{student.name}</b></span></td><td>Grade {student.grade}</td><td>{sections.find((section) => section.id === student.sectionId)?.name ?? student.sectionName ?? '—'}</td><td><RowActions onEdit={() => onEdit(student)} onDelete={() => onDelete(student)} /></td></tr>)}
   </tbody></table></div>
 }
 
