@@ -23,6 +23,7 @@ data class LearningState(
     val progress: ProgressDto? = null,
     val error: String? = null,
     val sessionExpired: Boolean = false,
+    val expiredDetail: String? = null,
 )
 
 data class PracticeState(
@@ -63,7 +64,7 @@ class LearningViewModel(application: Application) : AndroidViewModel(application
                 }
                 _state.update { it.copy(loading = false, lessons = lessons, progress = progress, error = null) }
             } catch (e: ApiException) {
-                _state.update { it.copy(loading = false, error = e.message, sessionExpired = e.isUnauthorized) }
+                _state.update { it.copy(loading = false, error = e.message, sessionExpired = e.isUnauthorized, expiredDetail = "${e.path} ${e.status}") }
             }
         }
     }
@@ -94,7 +95,7 @@ class LearningViewModel(application: Application) : AndroidViewModel(application
                 refresh() // pick up the new progress, stars and badges
             } catch (e: ApiException) {
                 _practice.update { it.copy(submitting = false, error = e.message) }
-                if (e.isUnauthorized) _state.update { it.copy(sessionExpired = true) }
+                if (e.isUnauthorized) _state.update { it.copy(sessionExpired = true, expiredDetail = "${e.path} ${e.status}") }
             }
         }
     }

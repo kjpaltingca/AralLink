@@ -87,10 +87,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** The website no longer accepts our session (for example it timed out). */
-    fun expireSession() {
+    fun expireSession(detail: String? = null) {
         api.clearSession()
         _session.value = SessionState.SignedOut
-        _login.value = LoginUiState(error = "Your session ended. Please sign in again.")
+        _login.value = LoginUiState(error = "Your session ended. Please sign in again." + (detail?.let { " ($it)" } ?: ""))
     }
 
     fun changeServer(address: String) {

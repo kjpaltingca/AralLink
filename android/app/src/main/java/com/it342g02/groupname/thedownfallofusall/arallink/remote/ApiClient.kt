@@ -21,8 +21,25 @@ class ApiClient(
     private val cookieJar: PersistentCookieJar,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+    // Safeguard: remember the session cookie ourselves too and always send it, in case the cookie jar misses it.
+    @Volatile private var sessionToken: String? = null
+
     private val http = OkHttpClient.Builder()
         .cookieJar(cookieJar)
+        .addInterceptor { chain ->
+            val token = sessionToken
+            val outgoing = if (token != null && chain.request().header("Cookie") == null) {
+                chain.request().newBuilder().header("Cookie", "$SESSION_COOKIE=$token").build()
+            } else chain.request()
+            val response = chain.proceed(outgoing)
+            for (line in response.headers("Set-Cookie")) {
+                if (line.startsWith("$SESSION_COOKIE=")) {
+                    val value = line.substringAfter('=').substringBefore(';')
+                    sessionToken = if (value.isBlank() || line.contains("Max-Age=0", ignoreCase = true)) null else value
+                }
+            }
+            response
+        }
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
@@ -32,10 +49,14 @@ class ApiClient(
     /** Points the app at another server. Sign-in cookies belong to the old server, so they are cleared. */
     fun changeServer(address: String) {
         settings.baseUrl = address
+        sessionToken = null
         cookieJar.clear()
     }
 
-    fun clearSession() = cookieJar.clear()
+    fun clearSession() {
+        sessionToken = null
+        cookieJar.clear()
+    }
 
     suspend fun login(joinCode: String, name: String, pin: String): SessionDto {
         val body = json.encodeToString(LoginRequest.serializer(), LoginRequest(joinCode.trim().uppercase(), name.trim(), pin))
@@ -76,7 +97,7 @@ class ApiClient(
             try {
                 http.newCall(httpRequest).execute().use { response ->
                     val text = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) throw ApiException(parseErrorMessage(text, response.code), response.code)
+                    if (!response.isSuccessful) throw ApiException(parseErrorMessage(text, response.code), response.code, path)
                     try {
                         parse(text)
                     } catch (e: IllegalArgumentException) {
@@ -96,6 +117,7 @@ class ApiClient(
         }
 
     private companion object {
+        const val SESSION_COOKIE = "aral_student_session"
         val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }

@@ -43,7 +43,7 @@ fun MainScreen(
     student: StudentDto,
     classroom: ClassroomDto,
     onSignOut: () -> Unit,
-    onSessionExpired: () -> Unit,
+    onSessionExpired: (String?) -> Unit,
 ) {
     // A new student gets a fresh ViewModel, so nobody ever sees another student's lessons or stars.
     val learning: LearningViewModel = viewModel(key = "learning-${student.id}")
@@ -55,7 +55,7 @@ fun MainScreen(
     LaunchedEffect(Unit) { learning.start() }
 
     LaunchedEffect(state.sessionExpired) {
-        if (state.sessionExpired) onSessionExpired()
+        if (state.sessionExpired) onSessionExpired(state.expiredDetail)
     }
 
     Scaffold(
