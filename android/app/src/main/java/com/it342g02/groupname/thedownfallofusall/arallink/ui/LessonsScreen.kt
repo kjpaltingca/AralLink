@@ -30,7 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.it342g02.groupname.thedownfallofusall.arallink.data.LessonDto
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.LessonDto
 import com.it342g02.groupname.thedownfallofusall.arallink.domain.firstName
 import com.it342g02.groupname.thedownfallofusall.arallink.domain.isLocked
 import com.it342g02.groupname.thedownfallofusall.arallink.domain.topicLabel

@@ -1,7 +1,7 @@
 package com.it342g02.groupname.thedownfallofusall.arallink
 
-import com.it342g02.groupname.thedownfallofusall.arallink.data.LessonDto
-import com.it342g02.groupname.thedownfallofusall.arallink.data.parseErrorMessage
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.LessonDto
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.parseErrorMessage
 import com.it342g02.groupname.thedownfallofusall.arallink.domain.Prompt
 import com.it342g02.groupname.thedownfallofusall.arallink.domain.badgeTitle
 import com.it342g02.groupname.thedownfallofusall.arallink.domain.firstName

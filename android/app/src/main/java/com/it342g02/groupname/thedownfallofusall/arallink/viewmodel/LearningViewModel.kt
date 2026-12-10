@@ -4,10 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.it342g02.groupname.thedownfallofusall.arallink.AralLinkApp
-import com.it342g02.groupname.thedownfallofusall.arallink.data.ApiException
-import com.it342g02.groupname.thedownfallofusall.arallink.data.ExplanationDto
-import com.it342g02.groupname.thedownfallofusall.arallink.data.LessonDto
-import com.it342g02.groupname.thedownfallofusall.arallink.data.ProgressDto
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.ApiException
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.ExplanationDto
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.LessonDto
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.ProgressDto
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope

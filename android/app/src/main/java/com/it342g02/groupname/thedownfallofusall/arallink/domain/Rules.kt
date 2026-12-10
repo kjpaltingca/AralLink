@@ -1,6 +1,6 @@
 package com.it342g02.groupname.thedownfallofusall.arallink.domain
 
-import com.it342g02.groupname.thedownfallofusall.arallink.data.LessonDto
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.LessonDto
 
 private val JOIN_CODE = Regex("^[A-F0-9]{8}$")
 private val PIN = Regex("^\\d{4,8}$")

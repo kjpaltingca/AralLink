@@ -4,9 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.it342g02.groupname.thedownfallofusall.arallink.AralLinkApp
-import com.it342g02.groupname.thedownfallofusall.arallink.data.ApiException
-import com.it342g02.groupname.thedownfallofusall.arallink.data.ClassroomDto
-import com.it342g02.groupname.thedownfallofusall.arallink.data.StudentDto
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.ApiException
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.ClassroomDto
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.StudentDto
 import com.it342g02.groupname.thedownfallofusall.arallink.domain.validateSignIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

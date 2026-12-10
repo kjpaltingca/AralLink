@@ -21,8 +21,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.it342g02.groupname.thedownfallofusall.arallink.data.ClassroomDto
-import com.it342g02.groupname.thedownfallofusall.arallink.data.StudentDto
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.ClassroomDto
+import com.it342g02.groupname.thedownfallofusall.arallink.remote.StudentDto
 import com.it342g02.groupname.thedownfallofusall.arallink.viewmodel.LearningViewModel
 
 private const val ROUTE_LESSONS = "lessons"
